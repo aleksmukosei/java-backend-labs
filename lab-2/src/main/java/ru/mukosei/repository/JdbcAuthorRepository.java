@@ -2,38 +2,20 @@ package ru.mukosei.repository;
 
 import ru.mukosei.model.AuthorEntity;
 
+import javax.sql.DataSource;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 
 public final class JdbcAuthorRepository implements AuthorRepository {
-    private final String url;
-    private final String user;
-    private final String password;
+    private final DataSource dataSource;
 
-    public JdbcAuthorRepository(String url, String user, String password) {
-        this.url = url;
-        this.user = user;
-        this.password = password;
+    public JdbcAuthorRepository(DataSource dataSource) {
+        this.dataSource = dataSource;
     }
 
     private Connection connect() throws SQLException {
-        return DriverManager.getConnection(url, user, password);
-    }
-
-    public void initialize() {
-        try (var connection = connect();
-             var statement = connection.createStatement()) {
-            statement.executeUpdate("""
-                    CREATE TABLE IF NOT EXISTS author (
-                        id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                        name TEXT NOT NULL,
-                        birth_year INTEGER NOT NULL
-                    )
-                    """);
-        } catch (SQLException e) {
-            throw new IllegalStateException("Не удалось создать таблицу author", e);
-        }
+        return dataSource.getConnection();
     }
 
     @Override
