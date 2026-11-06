@@ -1,0 +1,1 @@
+CREATE SCHEMA library AUTHORIZATION author_app;

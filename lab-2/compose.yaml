@@ -1,0 +1,19 @@
+services:
+  database:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: author_app
+      POSTGRES_DB: authors
+      POSTGRES_PASSWORD: ${DB_PASSWORD-local-author-demo}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - author_data:/var/lib/postgresql
+      - ./init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U author_app -d authors"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  author_data: {}
