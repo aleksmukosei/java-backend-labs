@@ -2,6 +2,7 @@ target/
 .idea/
 *.iml
 **/dependency-reduced-pom.xml
+.maven/
 
 # результат работы программы
 origin-count.csv

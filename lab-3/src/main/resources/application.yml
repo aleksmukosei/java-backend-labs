@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: lab-3
+  jackson:
+    deserialization:
+      accept-float-as-int: false
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5434/authors}
+    username: ${DB_USER:author_app}
+    password: ${DB_PASSWORD:local-author-demo}
+    hikari:
+      schema: ${DB_SCHEMA:library}
+      maximum-pool-size: 5
+      minimum-idle: 1
+  flyway:
+    default-schema: ${DB_SCHEMA:library}
+    schemas: ${DB_SCHEMA:library}
+    baseline-on-migrate: true
+    baseline-version: 0
+    validate-migration-naming: true
+    clean-disabled: true
+
+server:
+  port: ${SERVER_PORT:8080}
