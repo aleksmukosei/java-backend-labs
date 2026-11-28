@@ -2,6 +2,9 @@ package ru.mukosei.controller;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -79,7 +82,9 @@ class AuthorControllerPostgresTest {
         mockMvc.perform(post("/authors").contentType(MediaType.APPLICATION_JSON).content(CREATE_JSON))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/authors/1"))
-                .andExpect(jsonPath("$.id").value(1));
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.name").value(NEW_AUTHOR.name()))
+                .andExpect(jsonPath("$.birthYear").value(1859));
 
         mockMvc.perform(get("/authors/1"))
                 .andExpect(status().isOk())
@@ -91,7 +96,8 @@ class AuthorControllerPostgresTest {
                 .andExpect(jsonPath("$.id").value(1));
 
         mockMvc.perform(put("/authors/1").contentType(MediaType.APPLICATION_JSON).content(UPDATE_JSON))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
 
         mockMvc.perform(get("/authors"))
                 .andExpect(status().isOk())
@@ -100,7 +106,8 @@ class AuthorControllerPostgresTest {
                 .andExpect(jsonPath("$[0].birthYear").value(1860));
 
         mockMvc.perform(delete("/authors/1"))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
 
         mockMvc.perform(get("/authors/1"))
                 .andExpect(status().isNotFound());
@@ -111,13 +118,18 @@ class AuthorControllerPostgresTest {
     @Test
     void missingAuthorReturnsNotFoundForReadsAndUpdate() throws Exception {
         mockMvc.perform(get("/authors/100"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.detail").value("Автор с id 100 не найден"));
 
         mockMvc.perform(get("/authors/by-name").param("name", NEW_AUTHOR.name()))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
 
         mockMvc.perform(put("/authors/100").contentType(MediaType.APPLICATION_JSON).content(UPDATE_JSON))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
 
         assertEquals(List.of(), repository.findAll());
     }
@@ -158,13 +170,105 @@ class AuthorControllerPostgresTest {
         assertEquals(1, repository.findAll().size());
     }
 
-    @Test
-    void invalidRequestDoesNotCreateAuthor() throws Exception {
-        mockMvc.perform(post("/authors").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"   \",\"birthYear\":1860}"))
-                .andExpect(status().isBadRequest());
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{}",
+            "{\"name\":null,\"birthYear\":1860}",
+            "{\"name\":\"\",\"birthYear\":1860}",
+            "{\"name\":\"   \",\"birthYear\":1860}",
+            "{\"birthYear\":1860}",
+            "{\"name\":\"Автор\"}",
+            "{\"name\":\"Автор\",\"birthYear\":null}",
+            "{\"name\":\"Автор\",\"birthYear\":\"unknown\"}",
+            "{\"name\":\"Автор\",\"birthYear\":2147483648}",
+            "{\"name\":\"Автор\",\"birthYear\":1860.5}",
+            "{",
+            ""
+    })
+    void invalidRequestDoesNotCreateAuthor(String body) throws Exception {
+        mockMvc.perform(post("/authors").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(400));
 
         assertEquals(List.of(), repository.findAll());
+    }
+
+    @Test
+    void saveExplainsMissingName() throws Exception {
+        mockMvc.perform(post("/authors").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"birthYear\":1860}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("name: Имя автора не должно быть пустым"));
+
+        assertEquals(List.of(), repository.findAll());
+    }
+
+    @Test
+    void saveExplainsMissingBirthYear() throws Exception {
+        mockMvc.perform(post("/authors").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Антон Чехов\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("birthYear: Укажите год рождения"));
+
+        assertEquals(List.of(), repository.findAll());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "abc", "2147483648"})
+    void invalidIdDoesNotChangeAuthors(String id) throws Exception {
+        int authorId = repository.save(NEW_AUTHOR);
+
+        mockMvc.perform(get("/authors/{id}", id))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/authors/{id}", id)
+                        .contentType(MediaType.APPLICATION_JSON).content(UPDATE_JSON))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(delete("/authors/{id}", id))
+                .andExpect(status().isBadRequest());
+
+        assertEquals(List.of(new AuthorEntity(authorId, NEW_AUTHOR.name(), NEW_AUTHOR.birthYear())),
+                repository.findAll());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"   "})
+    void findByNameRejectsMissingOrBlankName(String name) throws Exception {
+        var request = get("/authors/by-name");
+        if (name != null) {
+            request.param("name", name);
+        }
+
+        mockMvc.perform(request)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void invalidUpdatePreservesAuthor() throws Exception {
+        int id = repository.save(NEW_AUTHOR);
+
+        mockMvc.perform(put("/authors/{id}", id)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+
+        assertEquals(new AuthorEntity(id, NEW_AUTHOR.name(), NEW_AUTHOR.birthYear()),
+                repository.findById(id).orElseThrow());
+    }
+
+    @Test
+    void databaseFailureReturnsInternalServerError() throws Exception {
+        // Ошибка создаётся только во временной БД Testcontainers; таблица восстанавливается в finally.
+        jdbcTemplate.execute("ALTER TABLE library.author RENAME TO author_unavailable");
+        try {
+            mockMvc.perform(get("/authors"))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.status").value(500))
+                    .andExpect(jsonPath("$.detail").value("Не удалось выполнить операцию с хранилищем авторов"));
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE library.author_unavailable RENAME TO author");
+        }
     }
 
     @Test
